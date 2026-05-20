@@ -36,11 +36,13 @@ type Report struct {
 // window-relative (bucket 0 starts at Report.From) to keep the math
 // independent of calendar week conventions and DST.
 type TimelineBucket struct {
-	WeekStart  time.Time
-	Commits    int
-	PRsMerged  int
-	Reviews    int
-	ActiveDevs int // distinct contributors who committed/PRed/reviewed in this bucket
+	WeekStart    time.Time
+	Commits      int
+	PRsMerged    int
+	Reviews      int
+	ActiveDevs   int // distinct contributors who committed/PRed/reviewed in this bucket
+	LinesAdded   int // additions from PRs merged in this bucket
+	LinesRemoved int // deletions from PRs merged in this bucket
 }
 
 // Totals are organization-wide sums for the window.

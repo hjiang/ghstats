@@ -356,14 +356,14 @@ func TestAnalyze_TimelineBasics(t *testing.T) {
 		t.Fatal("Timeline is empty")
 	}
 	w0 := rep.Timeline[0]
-	if w0.Commits != 1 || w0.PRsMerged != 1 || w0.Reviews != 1 || w0.ActiveDevs != 2 {
-		t.Errorf("week 0: commits=%d prs=%d reviews=%d devs=%d; want 1/1/1/2",
-			w0.Commits, w0.PRsMerged, w0.Reviews, w0.ActiveDevs)
+	if w0.Commits != 1 || w0.PRsMerged != 1 || w0.Reviews != 1 || w0.ActiveDevs != 2 || w0.LinesAdded != 1 || w0.LinesRemoved != 0 {
+		t.Errorf("week 0: commits=%d prs=%d reviews=%d devs=%d added=%d removed=%d; want 1/1/1/2/1/0",
+			w0.Commits, w0.PRsMerged, w0.Reviews, w0.ActiveDevs, w0.LinesAdded, w0.LinesRemoved)
 	}
 	w2 := rep.Timeline[2]
-	if w2.Commits != 1 || w2.PRsMerged != 1 || w2.Reviews != 0 || w2.ActiveDevs != 1 {
-		t.Errorf("week 2: commits=%d prs=%d reviews=%d devs=%d; want 1/1/0/1",
-			w2.Commits, w2.PRsMerged, w2.Reviews, w2.ActiveDevs)
+	if w2.Commits != 1 || w2.PRsMerged != 1 || w2.Reviews != 0 || w2.ActiveDevs != 1 || w2.LinesAdded != 1 || w2.LinesRemoved != 0 {
+		t.Errorf("week 2: commits=%d prs=%d reviews=%d devs=%d added=%d removed=%d; want 1/1/0/1/1/0",
+			w2.Commits, w2.PRsMerged, w2.Reviews, w2.ActiveDevs, w2.LinesAdded, w2.LinesRemoved)
 	}
 	// Week 1 should be a zero-bucket with WeekStart correctly positioned.
 	w1 := rep.Timeline[1]

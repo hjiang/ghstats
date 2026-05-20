@@ -336,9 +336,10 @@ func nearestRank(sorted []time.Duration, p int) time.Duration {
 }
 
 // buildTimeline partitions the window into 7-day buckets and counts
-// commits, merged PRs, and reviews per bucket. It re-walks the raw
-// data (a redundancy with the main analysis, but deliberate: keeps the
-// userAcc from carrying per-bucket state unrelated to the final report).
+// commits, merged PRs, reviews, and lines changed per bucket. It re-walks
+// the raw data (a redundancy with the main analysis, but deliberate:
+// keeps the userAcc from carrying per-bucket state unrelated to the
+// final report).
 func buildTimeline(raw RawData, memberSet map[string]gh.User) []TimelineBucket {
 	from := raw.From.UTC()
 	to := raw.To.UTC()
@@ -393,6 +394,8 @@ func buildTimeline(raw RawData, memberSet map[string]gh.User) []TimelineBucket {
 				if !t.Before(from) && t.Before(to) {
 					idx := bucketIdx(t)
 					buckets[idx].PRsMerged++
+					buckets[idx].LinesAdded += pr.Additions
+					buckets[idx].LinesRemoved += pr.Deletions
 					if isActiveCandidate(memberSet, pr.Author) {
 						touch(idx, pr.Author)
 					}

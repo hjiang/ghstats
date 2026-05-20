@@ -100,14 +100,15 @@ func copyAssets(dst string) error {
 // --- View models -----------------------------------------------------
 
 type indexVM struct {
-	Org             string
-	From, To        string
-	Totals          analyzer.Totals
-	Users           []userRow
-	Repos           []analyzer.RepoSummary
-	LanguagesSorted []langSlice
-	LanguagePieSVG  template.HTML
-	TimelineSVG     template.HTML
+	Org              string
+	From, To         string
+	Totals           analyzer.Totals
+	Users            []userRow
+	Repos            []analyzer.RepoSummary
+	LanguagesSorted  []langSlice
+	LanguagePieSVG   template.HTML
+	TimelineSVG      template.HTML
+	LinesTimelineSVG template.HTML
 }
 
 type userRow struct {
@@ -160,15 +161,16 @@ func buildIndexVM(rep analyzer.Report) indexVM {
 	})
 	langs := sortedLangs(rep.Totals.Languages)
 	return indexVM{
-		Org:             rep.Org,
-		From:            rep.From.UTC().Format("2006-01-02"),
-		To:              rep.To.UTC().Format("2006-01-02"),
-		Totals:          rep.Totals,
-		Users:           rows,
-		Repos:           rep.Repos,
-		LanguagesSorted: langs,
-		LanguagePieSVG:  template.HTML(pieSVG(langs)),
-		TimelineSVG:     template.HTML(lineChartSVG(rep.Timeline)),
+		Org:              rep.Org,
+		From:             rep.From.UTC().Format("2006-01-02"),
+		To:               rep.To.UTC().Format("2006-01-02"),
+		Totals:           rep.Totals,
+		Users:            rows,
+		Repos:            rep.Repos,
+		LanguagesSorted:  langs,
+		LanguagePieSVG:   template.HTML(pieSVG(langs)),
+		TimelineSVG:      template.HTML(lineChartSVG(rep.Timeline)),
+		LinesTimelineSVG: template.HTML(linesLineChartSVG(rep.Timeline)),
 	}
 }
 

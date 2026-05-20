@@ -225,14 +225,24 @@ func lineChartSVG(timeline []analyzer.TimelineBucket) string {
 	}
 	b.WriteString(`</g>`)
 
-	// X-axis month labels.
+	// X-axis labels: month on top, year on separate row at boundaries.
 	b.WriteString(`<g fill="#57606a" font-size="10" text-anchor="middle">`)
+	var lastYear int
+	first := true
 	for i := 0; i < len(timeline); i++ {
 		if i > 0 && timeline[i].WeekStart.Month() == timeline[i-1].WeekStart.Month() {
 			continue
 		}
-		fmt.Fprintf(&b, `<text x="%.2f" y="%d">%s</text>`,
-			xTick(i), height-8, timeline[i].WeekStart.Format("Jan"))
+		cur := timeline[i].WeekStart
+		m := int(cur.Month())
+		y := cur.Year()
+		x := xTick(i)
+		fmt.Fprintf(&b, `<text x="%.2f" y="%d">%d</text>`, x, height-14, m)
+		if first || y != lastYear {
+			fmt.Fprintf(&b, `<text x="%.2f" y="%d" font-size="9">'%02d</text>`, x, height-2, y%100)
+			lastYear = y
+		}
+		first = false
 	}
 	b.WriteString(`</g>`)
 
@@ -266,7 +276,7 @@ func lineChartSVG(timeline []analyzer.TimelineBucket) string {
 	return b.String()
 }
 
-// yAxisStep returns a human-friendly tick interval.
+// yAxisStep returns a human-friendly tick interval (~5 ticks).
 func yAxisStep(max int) int {
 	switch {
 	case max <= 5:
@@ -279,8 +289,54 @@ func yAxisStep(max int) int {
 		return 10
 	case max <= 100:
 		return 20
-	default:
+	case max <= 200:
 		return 50
+	case max <= 500:
+		return 100
+	case max <= 1000:
+		return 200
+	case max <= 2000:
+		return 500
+	case max <= 5000:
+		return 1000
+	case max <= 10000:
+		return 2000
+	default:
+		return 5000
+	}
+}
+
+// yAxisStepCoarse returns a tick interval with fewer labels (~3 ticks).
+func yAxisStepCoarse(max int) int {
+	switch {
+	case max <= 10:
+		return 5
+	case max <= 20:
+		return 10
+	case max <= 50:
+		return 20
+	case max <= 100:
+		return 50
+	case max <= 200:
+		return 100
+	case max <= 500:
+		return 200
+	case max <= 1000:
+		return 500
+	case max <= 2000:
+		return 1000
+	case max <= 5000:
+		return 2000
+	case max <= 10000:
+		return 5000
+	case max <= 20000:
+		return 10000
+	case max <= 50000:
+		return 20000
+	case max <= 100000:
+		return 50000
+	default:
+		return 100000
 	}
 }
 
@@ -300,4 +356,106 @@ func heatColor(count, max int) string {
 	default:
 		return "#9be9a8"
 	}
+}
+
+// linesLineChartSVG renders a multi-series line chart for weekly lines
+// changed. Series: green = added, red = removed, blue = total.
+func linesLineChartSVG(timeline []analyzer.TimelineBucket) string {
+	if len(timeline) == 0 {
+		return ""
+	}
+	const (
+		padLeft  = 70
+		padRight = 20
+		padTop   = 20
+		padBot   = 30
+		width    = 720
+		height   = 240
+	)
+	plotW := float64(width - padLeft - padRight)
+	plotH := float64(height - padTop - padBot)
+
+	maxVal := 1
+	for _, b := range timeline {
+		total := b.LinesAdded + b.LinesRemoved
+		for _, v := range []int{b.LinesAdded, b.LinesRemoved, total} {
+			if v > maxVal {
+				maxVal = v
+			}
+		}
+	}
+	step := yAxisStepCoarse(maxVal)
+
+	yTick := func(v int) float64 {
+		return float64(padTop) + plotH*(1-float64(v)/float64(maxVal))
+	}
+	xTick := func(i int) float64 {
+		return float64(padLeft) + plotW*float64(i)/float64(len(timeline)-1)
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg viewBox="0 0 %d %d" width="100%%" height="%d" role="img" aria-label="Weekly lines changed">`,
+		width, height, height)
+
+	// Grid lines + Y labels.
+	b.WriteString(`<g stroke="#e1e4e8" stroke-width="1">`)
+	for v := 0; v <= maxVal; v += step {
+		y := yTick(v)
+		fmt.Fprintf(&b, `<line x1="%d" y1="%.2f" x2="%d" y2="%.2f"/>`,
+			padLeft, y, width-padRight, y)
+		if v > 0 {
+			fmt.Fprintf(&b, `<text x="%d" y="%.2f" fill="#57606a" font-size="10" text-anchor="end">%d</text>`,
+				padLeft-6, y+3, v)
+		}
+	}
+	b.WriteString(`</g>`)
+
+	// X-axis labels: month on top, year on separate row at boundaries.
+	b.WriteString(`<g fill="#57606a" font-size="10" text-anchor="middle">`)
+	var lastYear int
+	first := true
+	for i := 0; i < len(timeline); i++ {
+		if i > 0 && timeline[i].WeekStart.Month() == timeline[i-1].WeekStart.Month() {
+			continue
+		}
+		cur := timeline[i].WeekStart
+		m := int(cur.Month())
+		y := cur.Year()
+		x := xTick(i)
+		fmt.Fprintf(&b, `<text x="%.2f" y="%d">%d</text>`, x, height-14, m)
+		if first || y != lastYear {
+			fmt.Fprintf(&b, `<text x="%.2f" y="%d" font-size="9">'%02d</text>`, x, height-2, y%100)
+			lastYear = y
+		}
+		first = false
+	}
+	b.WriteString(`</g>`)
+
+	// Lines — total first (behind), then removed and added on top.
+	type series struct {
+		vals  func(analyzer.TimelineBucket) int
+		color string
+		label string
+	}
+	for _, s := range []series{
+		{func(b analyzer.TimelineBucket) int { return b.LinesAdded + b.LinesRemoved }, "#3b82f6", "Total"},
+		{func(b analyzer.TimelineBucket) int { return b.LinesRemoved }, "#ef4444", "Removed"},
+		{func(b analyzer.TimelineBucket) int { return b.LinesAdded }, "#10b981", "Added"},
+	} {
+		b.WriteString(`<polyline fill="none" stroke="`)
+		b.WriteString(s.color)
+		b.WriteString(`" stroke-width="2" stroke-linejoin="round" points="`)
+		for i, bu := range timeline {
+			if i > 0 {
+				b.WriteByte(' ')
+			}
+			fmt.Fprintf(&b, "%.2f,%.2f", xTick(i), yTick(s.vals(bu)))
+		}
+		b.WriteString(`"><title>`)
+		b.WriteString(s.label)
+		b.WriteString(`</title></polyline>`)
+	}
+
+	b.WriteString(`</svg>`)
+	return b.String()
 }
