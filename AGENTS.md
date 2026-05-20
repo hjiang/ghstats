@@ -66,9 +66,24 @@ GraphQL field renames manifest as build failures inside
 nothing else should need to change because the `Client` interface
 hides the schema from everyone else.
 
+## Date/time parsing (`parseWindow` and helpers)
+
+`--from` and `--to` accept (tried in this order):
+- **Relative durations** (from only): `-6mo`, `-2y`, `-90d`, `-12w`.
+  For `--from` these are relative to `--to`. For `--to` they are relative to now.
+- **Date-only**: `2025-01-15` → midnight UTC.
+- **RFC3339**: `2025-01-15T12:30:00Z` or `2025-01-15T00:00:00+08:00`.
+- **`now`** (to only): today midnight UTC.
+
+Defaults when omitted: `--to` = today UTC midnight, `--from` = `to - 365d`.
+All times are normalized to UTC. `parseTime`, `parseRelativeDuration`, and
+`parseNonNegInt` live in `cmd/ghstats/main.go`.
+
 ## Useful runs
 
 - Smoke: `./ghstats --org SOMEORG --out /tmp/r` (uses `gh auth token`)
 - Force refetch one namespace: `./ghstats --org X --refresh prs`
 - Hard reset cache: `./ghstats --org X --refresh all`
-- Custom window: `--from 2025-01-01T00:00:00Z --to 2025-07-01T00:00:00Z`
+- Custom window (RFC3339): `--from 2025-01-01T00:00:00Z --to 2025-07-01T00:00:00Z`
+- Relative window: `--from -6mo` (last 6 months)
+- Date-only window: `--from 2025-01-01 --to 2025-06-01`

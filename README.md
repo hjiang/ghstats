@@ -36,8 +36,8 @@ open ./report/index.html
 | `--token` | `gh auth token` | GitHub token (or set `GITHUB_TOKEN`) |
 | `--out` | `./report` | Output directory |
 | `--cache` | `./.cache` | Cache directory |
-| `--from` | today − 365d | Window start (RFC3339) |
-| `--to` | today | Window end (RFC3339) |
+| `--from` | today − 365d | Window start: RFC3339, YYYY-MM-DD, or relative (`-6mo`, `-90d`, `-2y`) |
+| `--to` | today | Window end: RFC3339, YYYY-MM-DD, `now`, or relative |
 | `--refresh` | — | Invalidate cache: `all`, `prs`, `commits`, `repos`, `members`, `langs` |
 | `--exclude-repo` | — | Exclude a repo from metrics (repeatable) |
 | `--version` | — | Print version and exit |
