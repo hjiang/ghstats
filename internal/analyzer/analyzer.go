@@ -183,6 +183,9 @@ func Analyze(raw RawData) Report {
 		})
 	}
 
+	// --- Timeline ----------------------------------------------------
+	r.Timeline = buildTimeline(raw, memberSet)
+
 	return r
 }
 
@@ -330,4 +333,96 @@ func nearestRank(sorted []time.Duration, p int) time.Duration {
 		idx = n - 1
 	}
 	return sorted[idx]
+}
+
+// buildTimeline partitions the window into 7-day buckets and counts
+// commits, merged PRs, and reviews per bucket. It re-walks the raw
+// data (a redundancy with the main analysis, but deliberate: keeps the
+// userAcc from carrying per-bucket state unrelated to the final report).
+func buildTimeline(raw RawData, memberSet map[string]gh.User) []TimelineBucket {
+	from := raw.From.UTC()
+	to := raw.To.UTC()
+	days := int(to.Sub(from).Hours() / 24)
+	n := (days + 6) / 7
+	if n == 0 {
+		return nil
+	}
+	buckets := make([]TimelineBucket, n)
+	for i := range buckets {
+		buckets[i].WeekStart = from.AddDate(0, 0, 7*i)
+	}
+
+	bucketIdx := func(t time.Time) int {
+		return int(t.UTC().Sub(from).Hours()) / (24 * 7)
+	}
+
+	// Distinct-devs per bucket.
+	devs := make([]map[string]struct{}, n)
+	for i := range devs {
+		devs[i] = map[string]struct{}{}
+	}
+
+	touch := func(idx int, login string) {
+		if idx < 0 || idx >= n || login == "" {
+			return
+		}
+		devs[idx][login] = struct{}{}
+	}
+
+	// Commits.
+	for _, cs := range raw.CommitsByRepo {
+		for _, c := range cs {
+			t := c.CommittedAt.UTC()
+			if t.Before(from) || !t.Before(to) {
+				continue
+			}
+			idx := bucketIdx(t)
+			buckets[idx].Commits++
+			if isActiveCandidate(memberSet, c.Author) {
+				touch(idx, c.Author)
+			}
+		}
+	}
+
+	// PRs and reviews.
+	for _, prs := range raw.PRsByRepo {
+		for _, pr := range prs {
+			// PR merged count + author attribution.
+			if pr.State == gh.PRStateMerged && !pr.MergedAt.IsZero() {
+				t := pr.MergedAt.UTC()
+				if !t.Before(from) && t.Before(to) {
+					idx := bucketIdx(t)
+					buckets[idx].PRsMerged++
+					if isActiveCandidate(memberSet, pr.Author) {
+						touch(idx, pr.Author)
+					}
+				}
+			}
+
+			// Review events: count each distinct reviewer once per PR.
+			// Timestamp is FirstReviewAt (earliest review on the PR) —
+			// an approximation (individual review timestamps aren't
+			// fetched without dramatically heavier queries).
+			if !pr.FirstReviewAt.IsZero() {
+				t := pr.FirstReviewAt.UTC()
+				if !t.Before(from) && t.Before(to) {
+					idx := bucketIdx(t)
+					for _, reviewer := range pr.ReviewersByLogin {
+						if reviewer == pr.Author {
+							continue
+						}
+						if isActiveCandidate(memberSet, reviewer) {
+							buckets[idx].Reviews++
+							touch(idx, reviewer)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	for i := range buckets {
+		buckets[i].ActiveDevs = len(devs[i])
+	}
+	return buckets
 }

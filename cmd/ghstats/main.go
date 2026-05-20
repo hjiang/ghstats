@@ -19,6 +19,18 @@ import (
 
 const version = "0.0.1-dev"
 
+// stringSetFlag implements flag.Value for repeatable --exclude-repo flags.
+type stringSetFlag map[string]bool
+
+func (s stringSetFlag) String() string {
+	keys := make([]string, 0, len(s))
+	for k := range s {
+		keys = append(keys, k)
+	}
+	return fmt.Sprintf("%v", keys)
+}
+func (s stringSetFlag) Set(v string) error { s[v] = true; return nil }
+
 func main() {
 	var (
 		org     = flag.String("org", "", "GitHub organization (required)")
@@ -30,6 +42,8 @@ func main() {
 		toS     = flag.String("to", "", "window end (RFC3339); default = today")
 		showVer = flag.Bool("version", false, "print version and exit")
 	)
+	exclude := stringSetFlag{}
+	flag.Var(&exclude, "exclude-repo", "exclude a repo from metrics (repeatable)")
 	flag.Parse()
 
 	if *showVer {
@@ -67,9 +81,10 @@ func main() {
 	ctx := context.Background()
 	start := time.Now()
 	r := &runner.Runner{
-		Client:   gh.NewRealClient(ctx, tok),
-		Cache:    c,
-		Progress: func(s string) { fmt.Fprintf(os.Stderr, "  %s\n", s) },
+		Client:       gh.NewRealClient(ctx, tok),
+		Cache:        c,
+		Progress:     func(s string) { fmt.Fprintf(os.Stderr, "  %s\n", s) },
+		ExcludeRepos: map[string]bool(exclude),
 	}
 	fmt.Fprintf(os.Stderr, "ghstats: %s, window %s → %s\n", *org, from.Format("2006-01-02"), to.Format("2006-01-02"))
 	rep, err := r.Run(ctx, *org, from, to)

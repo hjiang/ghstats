@@ -316,6 +316,83 @@ func TestAnalyze_LanguagesScopedToContributedRepos(t *testing.T) {
 
 // --- Repo summaries ---------------------------------------------------
 
+func TestAnalyze_TimelineBasics(t *testing.T) {
+	t.Parallel()
+	from := tm(t, "2025-01-01T00:00:00Z")
+	to := tm(t, "2026-01-01T00:00:00Z")
+	raw := analyzer.RawData{
+		Org: "acme", From: from, To: to,
+		Members: []gh.User{{Login: "alice"}, {Login: "bob"}},
+		Repos:   []gh.Repo{{Name: "api"}},
+		PRsByRepo: map[string][]gh.PR{
+			"api": {
+				// Week 0 (Jan 1-7): merged in window
+				{
+					Repo: "api", Number: 1, Author: "alice", State: gh.PRStateMerged,
+					CreatedAt: tm(t, "2025-01-03T10:00:00Z"), MergedAt: tm(t, "2025-01-04T10:00:00Z"), FirstReviewAt: tm(t, "2025-01-03T22:00:00Z"),
+					Additions: 1, ReviewersByLogin: []string{"bob"},
+				},
+				// Week 2 (Jan 15-21): merged in window
+				{
+					Repo: "api", Number: 2, Author: "bob", State: gh.PRStateMerged,
+					CreatedAt: tm(t, "2025-01-16T10:00:00Z"), MergedAt: tm(t, "2025-01-17T10:00:00Z"),
+					Additions: 1,
+				},
+			},
+		},
+		CommitsByRepo: map[string][]gh.Commit{
+			"api": {
+				// Week 0
+				{Repo: "api", SHA: "c1", Author: "alice", CommittedAt: tm(t, "2025-01-02T10:00:00Z")},
+				// Week 2
+				{Repo: "api", SHA: "c2", Author: "bob", CommittedAt: tm(t, "2025-01-16T10:00:00Z")},
+			},
+		},
+		LanguagesByRepo: map[string]map[string]int64{"api": {"Go": 1}},
+	}
+	rep := analyzer.Analyze(raw)
+
+	if len(rep.Timeline) == 0 {
+		t.Fatal("Timeline is empty")
+	}
+	w0 := rep.Timeline[0]
+	if w0.Commits != 1 || w0.PRsMerged != 1 || w0.Reviews != 1 || w0.ActiveDevs != 2 {
+		t.Errorf("week 0: commits=%d prs=%d reviews=%d devs=%d; want 1/1/1/2",
+			w0.Commits, w0.PRsMerged, w0.Reviews, w0.ActiveDevs)
+	}
+	w2 := rep.Timeline[2]
+	if w2.Commits != 1 || w2.PRsMerged != 1 || w2.Reviews != 0 || w2.ActiveDevs != 1 {
+		t.Errorf("week 2: commits=%d prs=%d reviews=%d devs=%d; want 1/1/0/1",
+			w2.Commits, w2.PRsMerged, w2.Reviews, w2.ActiveDevs)
+	}
+	// Week 1 should be a zero-bucket with WeekStart correctly positioned.
+	w1 := rep.Timeline[1]
+	if w1.Commits != 0 || w1.PRsMerged != 0 || w1.Reviews != 0 || w1.ActiveDevs != 0 {
+		t.Errorf("week 1 should be all-zero, got %+v", w1)
+	}
+	if !w1.WeekStart.Equal(tm(t, "2025-01-08T00:00:00Z")) {
+		t.Errorf("week 1 WeekStart = %v, want 2025-01-08", w1.WeekStart)
+	}
+}
+
+func TestAnalyze_TimelineBucketCount(t *testing.T) {
+	t.Parallel()
+	raw := analyzer.RawData{
+		Org:             "acme",
+		From:            tm(t, "2025-01-01T00:00:00Z"),
+		To:              tm(t, "2025-01-10T00:00:00Z"), // 9 days = 2 buckets
+		Members:         []gh.User{{Login: "a"}},
+		Repos:           []gh.Repo{{Name: "x"}},
+		PRsByRepo:       map[string][]gh.PR{"x": nil},
+		CommitsByRepo:   map[string][]gh.Commit{"x": nil},
+		LanguagesByRepo: map[string]map[string]int64{"x": nil},
+	}
+	rep := analyzer.Analyze(raw)
+	if len(rep.Timeline) != 2 {
+		t.Fatalf("9-day window → %d buckets, want 2", len(rep.Timeline))
+	}
+}
+
 func TestAnalyze_RepoSummary_UniqueContributors(t *testing.T) {
 	t.Parallel()
 	rep := analyzer.Analyze(twoUsersThreeReposMixedPRStates(t))

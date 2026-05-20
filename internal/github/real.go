@@ -92,6 +92,7 @@ func (c *RealClient) ListRepos(ctx context.Context, org string) ([]Repo, error) 
 					Name       githubv4.String
 					IsFork     githubv4.Boolean
 					IsArchived githubv4.Boolean
+					PushedAt   githubv4.DateTime
 				}
 				PageInfo pageInfo
 			} `graphql:"repositories(first: 100, after: $cursor, ownerAffiliations: OWNER)"`
@@ -111,6 +112,7 @@ func (c *RealClient) ListRepos(ctx context.Context, org string) ([]Repo, error) 
 				Name:       string(n.Name),
 				IsFork:     bool(n.IsFork),
 				IsArchived: bool(n.IsArchived),
+				PushedAt:   n.PushedAt.Time,
 			})
 		}
 		if !bool(q.Organization.Repositories.PageInfo.HasNextPage) {

@@ -27,6 +27,11 @@ type Runner struct {
 	// messages as work proceeds. Implementations typically write to
 	// stderr. Cached steps are NOT reported — only actual fetches.
 	Progress func(string)
+
+	// ExcludeRepos is a set of repo names to exclude from all
+	// metrics. Use for automated/bot repos (e.g. readme-sync) that
+	// would otherwise distort productivity numbers.
+	ExcludeRepos map[string]bool
 }
 
 func (r *Runner) report(format string, args ...any) {
@@ -70,16 +75,43 @@ func (r *Runner) fetch(ctx context.Context, org string, from, to time.Time) (ana
 	}
 	r.report("%d members", len(raw.Members))
 
-	// Repos
+	// Repos: fetch the full list (and cache it), then drop the ones
+	// that haven't been pushed in the window. Dormant repos cost three
+	// network calls each if left in, so this filter is a real time
+	// saver on large orgs.
+	var allRepos []gh.Repo
 	if err := r.cachedProgress(
 		ctx, "repos", cacheKey(org, "repos"),
 		fmt.Sprintf("fetching repos of %s", org),
 		func() (any, error) { return r.Client.ListRepos(ctx, org) },
-		&raw.Repos,
+		&allRepos,
 	); err != nil {
 		return raw, err
 	}
-	r.report("%d repos", len(raw.Repos))
+	raw.Repos = activeRepos(allRepos, from)
+	var dormant, excluded int
+	if len(raw.Repos) < len(allRepos) {
+		dormant = len(allRepos) - len(raw.Repos)
+	}
+	// Exclude explicitly-named repos before the per-repo fetch loop.
+	if len(r.ExcludeRepos) > 0 {
+		raw.Repos = excludeRepos(raw.Repos, r.ExcludeRepos)
+		excluded = len(allRepos) - dormant - len(raw.Repos)
+	}
+	// Progress message.
+	switch {
+	case dormant > 0 && excluded > 0:
+		r.report("%d repos (%d active, %d dormant, %d excluded)",
+			len(allRepos), len(raw.Repos), dormant, excluded)
+	case dormant > 0:
+		r.report("%d repos (%d active in window, %d skipped as dormant)",
+			len(allRepos), len(raw.Repos), dormant)
+	case excluded > 0:
+		r.report("%d repos (%d active, %d excluded)",
+			len(allRepos), len(raw.Repos), excluded)
+	default:
+		r.report("%d repos", len(allRepos))
+	}
 
 	// Per-repo: PRs, Commits, Languages
 	winKey := fmt.Sprintf("%s|%s", from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339))
@@ -148,4 +180,28 @@ func (r *Runner) cachedProgress(
 
 func cacheKey(parts ...string) string {
 	return strings.Join(parts, "|")
+}
+
+// activeRepos drops repos whose most recent push predates the window
+// start. A real repo always has a push timestamp, so a zero PushedAt
+// means the field wasn't populated (e.g. older cached data) — in that
+// case we keep the repo to avoid silently dropping it.
+func activeRepos(repos []gh.Repo, from time.Time) []gh.Repo {
+	out := make([]gh.Repo, 0, len(repos))
+	for _, r := range repos {
+		if r.PushedAt.IsZero() || !r.PushedAt.Before(from) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func excludeRepos(repos []gh.Repo, exclude map[string]bool) []gh.Repo {
+	out := make([]gh.Repo, 0, len(repos))
+	for _, r := range repos {
+		if !exclude[r.Name] {
+			out = append(out, r)
+		}
+	}
+	return out
 }

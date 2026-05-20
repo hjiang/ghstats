@@ -122,6 +122,99 @@ func TestRunner_ProgressFiresOnColdRunNotOnCacheHit(t *testing.T) {
 	}
 }
 
+func TestRunner_SkipsReposNotPushedInWindow(t *testing.T) {
+	t.Parallel()
+	from := tm(t, "2025-01-01T00:00:00Z")
+	to := tm(t, "2026-01-01T00:00:00Z")
+
+	cc, err := cache.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("cache.Open: %v", err)
+	}
+	fc := &gh.FakeClient{
+		Members: map[string][]gh.User{"acme": {{Login: "alice"}}},
+		Repos: map[string][]gh.Repo{"acme": {
+			{Name: "active", PushedAt: tm(t, "2025-06-01T00:00:00Z")},
+			{Name: "stale", PushedAt: tm(t, "2020-01-01T00:00:00Z")},
+		}},
+		PRs: map[string][]gh.PR{
+			"acme/active": {{
+				Repo: "active", Number: 1, Author: "alice", State: gh.PRStateMerged,
+				CreatedAt: tm(t, "2025-06-01T10:00:00Z"),
+				MergedAt:  tm(t, "2025-06-02T10:00:00Z"),
+				Additions: 1,
+			}},
+			// Note: no entry for acme/stale — if the runner tried to
+			// query it, FakeClient would error "unknown repo".
+		},
+		Commits:   map[string][]gh.Commit{"acme/active": nil},
+		Languages: map[string]map[string]int64{"acme/active": {"Go": 1}},
+	}
+	r := &runner.Runner{Client: fc, Cache: cc}
+
+	rep, err := r.Run(t.Context(), "acme", from, to)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	for _, repo := range rep.Repos {
+		if repo.Name == "stale" {
+			t.Errorf("stale repo should not appear in Report.Repos: %+v", repo)
+		}
+	}
+	for _, c := range fc.Calls {
+		if strings.Contains(c, "stale") {
+			t.Errorf("unexpected call against stale repo: %s", c)
+		}
+	}
+}
+
+func TestRunner_ExcludesRepos(t *testing.T) {
+	t.Parallel()
+	from := tm(t, "2025-01-01T00:00:00Z")
+	to := tm(t, "2026-01-01T00:00:00Z")
+
+	cc, err := cache.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("cache.Open: %v", err)
+	}
+	fc := &gh.FakeClient{
+		Members: map[string][]gh.User{"acme": {{Login: "alice"}}},
+		Repos: map[string][]gh.Repo{"acme": {
+			{Name: "keep", PushedAt: tm(t, "2025-06-01T00:00:00Z")},
+			{Name: "noise", PushedAt: tm(t, "2025-06-01T00:00:00Z")},
+		}},
+		PRs: map[string][]gh.PR{
+			"acme/keep": {{
+				Repo: "keep", Number: 1, Author: "alice", State: gh.PRStateMerged,
+				CreatedAt: tm(t, "2025-06-01T10:00:00Z"),
+				MergedAt:  tm(t, "2025-06-02T10:00:00Z"),
+				Additions: 1,
+			}},
+		},
+		Commits:   map[string][]gh.Commit{"acme/keep": nil},
+		Languages: map[string]map[string]int64{"acme/keep": {"Go": 1}},
+	}
+	r := &runner.Runner{Client: fc, Cache: cc, ExcludeRepos: map[string]bool{"noise": true}}
+
+	rep, err := r.Run(t.Context(), "acme", from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range rep.Repos {
+		if repo.Name == "noise" {
+			t.Errorf("noise repo should not appear in Report.Repos: %+v", repo)
+		}
+	}
+	if len(rep.Repos) != 1 || rep.Repos[0].Name != "keep" {
+		t.Errorf("Repos = %v, want [keep]", rep.Repos)
+	}
+	for _, c := range fc.Calls {
+		if strings.Contains(c, "noise") {
+			t.Errorf("unexpected call against excluded repo: %s", c)
+		}
+	}
+}
+
 func TestRunner_RejectsInvertedWindow(t *testing.T) {
 	t.Parallel()
 	r, _ := newRunnerWithFake(t)

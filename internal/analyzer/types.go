@@ -29,6 +29,18 @@ type Report struct {
 	Repos    []RepoSummary
 	Users    []UserReport // active developers only, sorted by Login
 	Totals   Totals
+	Timeline []TimelineBucket // weekly activity, oldest first; one bucket per 7-day slice of the window
+}
+
+// TimelineBucket is one 7-day slice of the report window. Buckets are
+// window-relative (bucket 0 starts at Report.From) to keep the math
+// independent of calendar week conventions and DST.
+type TimelineBucket struct {
+	WeekStart  time.Time
+	Commits    int
+	PRsMerged  int
+	Reviews    int
+	ActiveDevs int // distinct contributors who committed/PRed/reviewed in this bucket
 }
 
 // Totals are organization-wide sums for the window.

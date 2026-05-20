@@ -17,10 +17,15 @@ type User struct {
 }
 
 // Repo identifies a repository within the queried organization.
+//
+// PushedAt is the timestamp of the most recent push to any branch. The
+// runner uses it as a fast "is this repo even active?" check so it can
+// skip the per-repo PR/commit/language fetches for dormant repos.
 type Repo struct {
 	Name       string
 	IsFork     bool
 	IsArchived bool
+	PushedAt   time.Time
 }
 
 // PRState reflects the GitHub PR lifecycle.

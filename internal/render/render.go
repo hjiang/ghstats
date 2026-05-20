@@ -107,6 +107,7 @@ type indexVM struct {
 	Repos           []analyzer.RepoSummary
 	LanguagesSorted []langSlice
 	LanguagePieSVG  template.HTML
+	TimelineSVG     template.HTML
 }
 
 type userRow struct {
@@ -167,6 +168,7 @@ func buildIndexVM(rep analyzer.Report) indexVM {
 		Repos:           rep.Repos,
 		LanguagesSorted: langs,
 		LanguagePieSVG:  template.HTML(pieSVG(langs)),
+		TimelineSVG:     template.HTML(lineChartSVG(rep.Timeline)),
 	}
 }
 
