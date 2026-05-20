@@ -1,0 +1,7 @@
+/report/
+/.cache/
+/ghstats
+*.test
+*.out
+.direnv/
+result
